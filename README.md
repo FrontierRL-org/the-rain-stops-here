@@ -40,7 +40,7 @@ The short instruction that accompanied the brief:
 
 > Read AGENTS.md and the whole of PROMPT.md, inspect the referenced images, then build and test the game in the designated implementation workspace. Ask before downloading or installing any dependency.
 
-STAR built the first playable version on December 21, 2026, and the working repository records four follow-up revisions through December 22 (tags v2 to v5). The ledger of what was built and verified is in [`game/PROGRESS.md`](game/PROGRESS.md) and [`game/EVIDENCE.md`](game/EVIDENCE.md).
+STAR built the first playable version on December 21, 2026, and the working repository records five follow-up revisions through December 23 (v2 to v6). The ledger of what was built and verified is in [`game/PROGRESS.md`](game/PROGRESS.md) and [`game/EVIDENCE.md`](game/EVIDENCE.md).
 
 ## Play and run it
 
@@ -68,10 +68,10 @@ Controls, the source layout, the dependency inventory and the honest limits are 
 
 ## Notes on this publication
 
-- The game source here is the latest revision, v5 (tagged `v5` in the working repository). Its single-file build matches a fresh `npm run build` bit for bit.
+- The game source here is the latest revision, v6 (tagged `v6` in the working repository). Its single-file build matches a fresh `npm run build` bit for bit.
 - The original build workspace also contained about 550 MB of capture, audit and film artifacts under `proof/` (screenshots, review sheets and a 350-second film export). That media is not included here; the source, tests, single-file build and evidence summary are.
 - The prompt pack is preserved as submitted, so its own README still links to the private working repositories it came from, and it describes the brief as a working draft.
-- Screenshots in [`docs/`](docs) were captured from this v5 source build in Chrome.
+- Screenshots in [`docs/`](docs) were captured from an earlier Chrome build; [`docs/v6-contact-sheet.jpg`](docs/v6-contact-sheet.jpg) shows the v6 desktop and phone verification states.
 
 ## Credits
 
