@@ -3,6 +3,7 @@ import { activeLeads } from '../sim/story.js';
 import { formatClock, weatherAt, seasonOf } from '../sim/clock.js';
 import { onboardingHint } from '../sim/state.js';
 import { icon, TOOL_ICON, TOOL_SHORT } from './icons.js';
+import { isTouchLayout } from './touch.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -265,6 +266,7 @@ export class Shell {
       this.el[key]?.classList?.toggle('is-idle', idleAction);
       if (this.el[key]) this.el[key].dataset.idle = idleAction ? 'true' : 'false';
     }
+    this.syncBuildActions(context?.kind === 'build');
     const leads = activeLeads(state);
     const lead = leads.find((l) => !l.complete) || leads.find((l) => !l.complete && l.ready);
     const firstHint = onboardingHint(state, (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) || innerWidth <= 800);
@@ -295,8 +297,33 @@ export class Shell {
     document.body.classList.toggle('reduced-motion', Boolean(state.settings.reducedMotion));
     document.body.classList.toggle('high-contrast', Boolean(state.settings.highContrast));
     document.body.classList.toggle('hide-icon-labels', state.settings.showButtonLabels === false);
-    document.body.classList.toggle('touch', Boolean(state.settings.touchControls && (matchMedia('(pointer: coarse)').matches || innerWidth < 800)));
+    document.body.classList.toggle('touch', isTouchLayout(state));
     document.documentElement.style.setProperty('--text-scale', String(state.settings.textScale || 1));
+  }
+
+  syncBuildActions(building) {
+    if (this.buildActionsOn === building) return;
+    this.buildActionsOn = building;
+    const setButton = (id, iconName, caption, key, aria, shortcuts) => {
+      const btn = this.el[id];
+      if (!btn) return;
+      const slot = btn.querySelector('.icon-slot');
+      if (slot) {
+        slot.innerHTML = icon(iconName);
+        slot.dataset.icon = iconName;
+      }
+      const small = btn.querySelector('small');
+      if (small) small.textContent = caption;
+      const kbd = btn.querySelector('kbd');
+      if (kbd) kbd.textContent = key;
+      btn.setAttribute('aria-label', aria);
+      btn.setAttribute('aria-keyshortcuts', shortcuts);
+    };
+    setButton('btn-inspect', building ? 'rotate' : 'inspect', building ? 'Rotate' : 'Inspect', building ? 'R' : 'C',
+      building ? 'Rotate building ghost' : 'Inspect or show actions', building ? 'R' : 'C');
+    setButton('btn-evade', building ? 'cancel' : 'evade', building ? 'Cancel' : 'Evade', building ? 'Esc' : '␣',
+      building ? 'Cancel placement' : 'Evade', building ? 'Escape' : 'Space');
+    if (this.el['context-more']) this.el['context-more'].hidden = building;
   }
 
   setSaveStamp(kind, text = null) {
@@ -307,11 +334,13 @@ export class Shell {
   }
 
   toast(text, kind = 'info', duration = 3600) {
+    const stack = this.el['toast-stack'];
+    if (!this.el['panel-layer']?.hidden) stack.replaceChildren();
     const node = document.createElement('div');
     node.className = `toast ${kind}`;
     node.textContent = text;
-    this.el['toast-stack'].appendChild(node);
-    while (this.el['toast-stack'].children.length > 4) this.el['toast-stack'].firstElementChild.remove();
+    stack.appendChild(node);
+    while (stack.children.length > 4) stack.firstElementChild.remove();
     setTimeout(() => {
       node.classList.add('out');
       setTimeout(() => node.remove(), 240);
@@ -359,7 +388,11 @@ export class Shell {
     this.panelParent = parent;
     this.renderPanel(view);
     this.el['panel-layer'].hidden = false;
+    document.body.classList.add('panel-open');
+    const stack = this.el['toast-stack'];
+    while (stack && stack.children.length > 1) stack.firstElementChild.remove();
     this.el['panel-content'].scrollTop = 0;
+    this.centerPanelTab();
     this.app.audio?.duck?.();
   }
 
@@ -372,10 +405,28 @@ export class Shell {
     el['panel-content'].innerHTML = view.content || '';
     el['panel-footer'].innerHTML = view.footer || '';
     el['panel-card'].dataset.panel = view.type || '';
+    this.centerPanelTab();
+  }
+
+  centerPanelTab() {
+    const tabs = this.el['panel-tabs'];
+    if (!tabs) return;
+    const active = tabs.querySelector('[aria-selected="true"]');
+    if (!active || !tabs.clientWidth) {
+      tabs.scrollLeft = 0;
+      return;
+    }
+    const tabsRect = tabs.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+    const contentLeft = tabs.scrollLeft + activeRect.left - tabsRect.left;
+    const max = Math.max(0, tabs.scrollWidth - tabs.clientWidth);
+    const centered = contentLeft - (tabs.clientWidth - activeRect.width) / 2;
+    tabs.scrollLeft = Math.max(0, Math.min(max, centered));
   }
 
   closePanel() {
     this.el['panel-layer'].hidden = true;
+    document.body.classList.remove('panel-open');
     this.el['panel-content'].innerHTML = '';
     this.el['panel-footer'].innerHTML = '';
     this.el['panel-tabs'].innerHTML = '';

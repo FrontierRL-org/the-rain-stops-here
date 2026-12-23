@@ -29,6 +29,7 @@ import { GameRenderer } from './render/game-render.js';
 import { FilmStage } from './film/film-stage.js';
 import { Shell } from './ui/shell.js';
 import { icon } from './ui/icons.js';
+import { isTouchLayout } from './ui/touch.js';
 import {
   renderJournal, renderMap, renderWheel, renderBuild, renderNewJourney, renderMemorials,
   renderSettings, renderTitleSettings, renderSummitPanel, renderCreditPanel, renderBenchPanel, renderGaugePanel,
@@ -460,14 +461,15 @@ class RainApp {
   }
 
   async saveNow() {
-    if (this.qaMode || !this.state || this.view === 'title' || this.view === 'loading') return;
-    if (this.state.status === 'memorial') return;
+    if (this.qaMode || !this.state || this.view === 'title' || this.view === 'loading') return true;
+    if (this.state.status === 'memorial') return true;
     if (this.savePromise) {
       this.saveQueued = true;
       return this.savePromise;
     }
     this.ui.setSaveStamp('saving', 'ticket in press');
     this.savePromise = (async () => {
+      let saved = true;
       try {
         await this.store.commit(this.state, { expectedRevision: this.state.revision, owner: this.store.owner });
         await this.refreshSlots();
@@ -484,6 +486,7 @@ class RainApp {
           await this.store.saveProfile(this.profile);
         }
       } catch (error) {
+        saved = false;
         console.warn('Save failed:', error);
         this.ui.setSaveStamp('error', 'ticket not stamped');
         this.ui.toast(`Save paused at a safe boundary: ${error.message}`, 'warn', 5200);
@@ -495,6 +498,7 @@ class RainApp {
           this.scheduleSave(40);
         }
       }
+      return saved;
     })();
     return this.savePromise;
   }
@@ -945,14 +949,18 @@ class RainApp {
     const state = this.state;
     if (!state) return { kind: 'none', label: 'Look around' };
     if (this.view === 'invariant') {
+      const touch = isTouchLayout(state);
       return {
-        kind: 'invariant', label: state.invariant.tactileTrace ? 'Compare the pressure sound (E) • C for options' : 'Rest a hand on the warm sill (E) • C for options',
+        kind: 'invariant', label: touch
+          ? (state.invariant.tactileTrace ? 'Compare the pressure sound' : 'Rest a hand on the warm sill')
+          : (state.invariant.tactileTrace ? 'Compare the pressure sound (E) • C for options' : 'Rest a hand on the warm sill (E) • C for options'),
         shortLabel: state.invariant.tactileTrace ? 'Compare' : 'Trace', glyph: '◉', enabled: true,
       };
     }
     if (this.buildMode) {
       const plan = BUILDINGS[this.buildMode.planId];
-      return { kind: 'build', label: `${this.buildValid ? 'Place' : 'Blocked:'} ${plan?.name || 'plan'} • R rotate • Esc cancel`, shortLabel: 'Place', glyph: '⌂', enabled: this.buildValid };
+      const suffix = isTouchLayout(state) ? '• use Rotate to turn' : '• R rotate • Esc cancel';
+      return { kind: 'build', label: `${this.buildValid ? 'Place' : 'Blocked:'} ${plan?.name || 'plan'} ${suffix}`, shortLabel: 'Place', glyph: '⌂', enabled: this.buildValid };
     }
     const x = state.player.x, z = state.player.z;
     // Nearest garden square takes priority when physically close.
@@ -1125,7 +1133,7 @@ class RainApp {
     if (!this.state) return;
     if (this.view === 'invariant') return this.invariantMenu();
     if (this.ui.isDialogueOpen()) return;
-    if (this.buildMode) return this.buildAction('cancel');
+    if (this.buildMode) return this.buildAction('rotate');
     const ctx = this.computeContext();
     if (ctx.kind === 'plot') {
       const plot = this.state.plots.find((p) => p.id === ctx.plotId);
@@ -1611,8 +1619,8 @@ class RainApp {
   openBuild() {
     if (!this.state || this.view !== 'play') return;
     if (this.state.home.phase < 2) {
-      this.ui.toast('Home opens after a shared meal, two fertile squares and one repaired route. The plan drawer is waiting.', 'info', 4000);
       this.openJournal('home');
+      this.ui.toast('Home opens after a shared meal, two fertile squares and one repaired route. The plan drawer is waiting.', 'info', 4000);
       return;
     }
     this.flushInput();
@@ -1647,7 +1655,9 @@ class RainApp {
       const z = snap(this.state.player.z + Math.cos(ya) * 2.6, 0.625);
       this.buildMode = { planId, x, z, rotation: 0 };
       this.updateBuildGhost();
-      this.ui.toast(`${plan.name}: hover or tap ground to move the ghost • R rotates • E / Place confirms • Esc cancels`, 'info', 4500);
+      this.ui.toast(isTouchLayout(this.state)
+        ? `${plan.name}: tap or drag the ground to move the ghost • use Rotate to turn • Place confirms`
+        : `${plan.name}: hover or tap ground to move the ghost • R rotates • E / Place confirms • Esc cancels`, 'info', 4500);
       return;
     }
     if (action === 'rotate') {
@@ -1772,7 +1782,9 @@ class RainApp {
       return this.openJournal('settings');
     }
     if (action === 'save-now') {
-      await this.saveNow();
+      const saved = await this.saveNow();
+      if (saved === false) return;
+      if (target) target.textContent = 'Saved ✓';
       this.ui.toast('Ticket stamped locally.', 'info', 2000);
       return;
     }

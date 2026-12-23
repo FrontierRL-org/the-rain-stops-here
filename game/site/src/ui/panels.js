@@ -10,6 +10,7 @@ import { formatClock, weatherAt, nextSignalAbsolute, dayFromAbsolute, minuteFrom
 import { generateValidatedCell } from '../sim/frontier.js';
 import { onboardingHint } from '../sim/state.js';
 import { icon, TOOL_ICON, TOOL_SHORT } from './icons.js';
+import { isTouchLayout } from './touch.js';
 
 export function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, (c) => ({
@@ -219,7 +220,7 @@ function renderGarden(state) {
           <p>${esc(CROPS[selected]?.look || '')} Water band ${CROPS[selected]?.water?.join('–')}, prefers ${CROPS[selected]?.light}. Base yield ${CROPS[selected]?.yield}.</p>
         </div>
         <div class="seed-grid">${seedButtons}</div>
-        <div class="notice">The nearest empty square can be planted with the selected seed. Use the can on one square with E, or drag across the bed to water an affordable run.</div>
+        <div class="notice">The nearest empty square can be planted with the selected seed. ${isTouchLayout(state) ? 'Use the Water button on one square, or drag across the bed to water an affordable run.' : 'Use the can on one square with E, or drag across the bed to water an affordable run.'}</div>
       </section>
       <section class="journal-section">
         <h3>Water & weather</h3>
@@ -532,6 +533,7 @@ export function renderWheel(app, previewTool) {
 
 export function renderBuild(app, selectedPlan = null, buildMode = null) {
   const s = app.state;
+  const touch = isTouchLayout(s);
   const available = Object.entries(BUILDINGS).filter(([, b]) => s.home.phase >= b.phase);
   const cards = Object.entries(BUILDINGS).map(([id, b]) => {
     const locked = s.home.phase < b.phase;
@@ -549,14 +551,14 @@ export function renderBuild(app, selectedPlan = null, buildMode = null) {
       <div class="plan-grid">${cards}</div>
       ${chosen ? `<div class="sketch-card" style="margin-top:18px">
         <span class="panel-kicker">${buildMode ? 'GHOST READY' : 'PLAN SELECTED'}</span>
-        <h4>${esc(chosen.name)}</h4><p>${esc(chosen.desc)} ${buildMode ? 'Move the ghost with the pointer or arrow keys, rotate with R / triggers, and confirm with Place.' : 'Choose this plan to put a transparent footprint into the world.'}</p>
+        <h4>${esc(chosen.name)}</h4><p>${esc(chosen.desc)} ${buildMode ? (touch ? 'Tap or drag the ground to move the ghost, rotate with the Rotate button, and confirm with Place.' : 'Move the ghost with the pointer or arrow keys, rotate with R / triggers, and confirm with Place.') : 'Choose this plan to put a transparent footprint into the world.'}</p>
         <div class="plan-meta">${Object.entries(chosen.cost).map(([k, n]) => `<span>${n} ${esc(k)}</span>`).join('')}</div>
       </div>` : ''}`,
     footer: buildMode
       ? `<span class="fact-stamp">Position ${buildMode.x.toFixed(3)}, ${buildMode.z.toFixed(3)} • rotation ${Math.round(buildMode.rotation * 180 / Math.PI)}°</span>
-         <div style="display:flex;gap:8px"><button class="btn btn-small" data-build-action="rotate">Rotate R</button><button class="btn btn-small" data-build-action="cancel">Cancel</button><button class="btn btn-primary" data-build-action="place">Place</button></div>`
+         <div style="display:flex;gap:8px"><button class="btn btn-small" data-build-action="rotate">Rotate${touch ? '' : ' R'}</button><button class="btn btn-small" data-build-action="cancel">Cancel</button><button class="btn btn-primary" data-build-action="place">Place</button></div>`
       : chosen
-        ? `<button class="btn btn-small" data-panel-action="close">Cancel</button><button class="btn btn-primary" data-build-action="begin" data-plan="${selectedPlan}">Put the ghost in the world</button>`
+        ? `<button class="btn btn-small" data-panel-action="close">Cancel</button><button class="btn btn-primary" data-build-action="begin">Put the ghost in the world</button>`
         : `<span class="fact-stamp">${available.length} plans open • ${s.home.phase < 3 ? 'phase three opens three terraces' : 'three linked terraces open'}</span><button class="btn btn-small" data-panel-action="close">Close</button>`,
   };
 }
@@ -813,7 +815,8 @@ export function renderOruPulsePanel(app, phase = 1) {
 }
 
 export function renderPausePanel(state) {
-  const hint = onboardingHint(state);
+  const touch = isTouchLayout(state);
+  const hint = onboardingHint(state, touch);
   const lead = activeLeads(state).find((l) => !l.complete) || null;
   const next = hint
     ? { title: hint.title, text: hint.text }
@@ -832,9 +835,9 @@ export function renderPausePanel(state) {
         ${next ? `<div class="sketch-card" style="margin-top:14px"><span class="panel-kicker">NEXT</span><h4>${esc(next.title)}</h4><p>${esc(next.text)}</p></div>` : ''}
       </section>
       <section class="journal-section">
-        <h3>Keys &amp; touch</h3>
-        <div class="kbd-row"><span><kbd>WASD</kbd>move</span><span><kbd>Shift</kbd>run</span><span><kbd>E</kbd>use</span><span><kbd>Q</kbd>tools</span><span><kbd>C</kbd>inspect</span><span><kbd>Space</kbd>evade</span><span><kbd>J</kbd>journal</span><span><kbd>M</kbd>map</span><span><kbd>Esc</kbd>pause</span></div>
-        <p class="field-note" style="margin-top:10px">Mouse or keyboard: click the ground to walk, click a glowing object to use it. Touch: drag the left ring to walk (push it to the edge to run) and tap the buttons on the right. No controller is needed.</p>
+        <h3>${touch ? 'Touch controls' : 'Keys &amp; touch'}</h3>
+        ${touch ? '' : `<div class="kbd-row"><span><kbd>WASD</kbd>move</span><span><kbd>Shift</kbd>run</span><span><kbd>E</kbd>use</span><span><kbd>Q</kbd>tools</span><span><kbd>C</kbd>inspect</span><span><kbd>Space</kbd>evade</span><span><kbd>J</kbd>journal</span><span><kbd>M</kbd>map</span><span><kbd>Esc</kbd>pause</span></div>`}
+        <p class="field-note" style="margin-top:10px">${touch ? 'Drag the left ring to walk (push it to the edge to run), tap the ground to walk there, and tap the buttons on the right to act. No controller is needed.' : 'Mouse or keyboard: click the ground to walk, click a glowing object to use it. Touch: drag the left ring to walk (push it to the edge to run) and tap the buttons on the right. No controller is needed.'}</p>
         <p class="field-note">Dialogue, bags, planning, maps and the Invariant also suspend time. Weather cannot hurt someone reading.</p>
       </section>
     </div>`,

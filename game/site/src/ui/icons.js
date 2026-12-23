@@ -22,6 +22,7 @@ const PATHS = {
   target: '<circle cx="12" cy="12" r="7.4"/><circle cx="12" cy="12" r="2.4"/><path d="M12 2.2v3.1M12 18.7v3.1M2.2 12h3.1M18.7 12h3.1"/>',
   confirm: '<path d="M4.5 12.5l4.6 4.6L19.8 6.4"/>',
   cancel: '<path d="M5.5 5.5l13 13M18.5 5.5l-13 13"/>',
+  rotate: '<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4.5v4.2h-4.2"/>',
   water: '<path d="M12 2.8C9.1 6.5 6.5 9.8 6.5 13.6a5.5 5.5 0 0011 0C17.5 9.8 14.9 6.5 12 2.8z"/><path d="M9.2 14.3c.1 1.5 1 2.5 2.5 2.8"/>',
   arrowLeft: '<path d="M19 12H5M10 7l-5 5 5 5"/>',
   arrowRight: '<path d="M5 12h14M14 7l5 5-5 5"/>',
