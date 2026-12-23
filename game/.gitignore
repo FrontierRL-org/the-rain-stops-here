@@ -1,0 +1,5 @@
+node_modules/
+proof/**/profile/
+proof/**/*.zip
+dist/*.map
+.DS_Store

@@ -1,0 +1,976 @@
+import * as THREE from 'three';
+import { buildRegion } from './region-kit.js';
+import { createLamp, createTree, createPainterlyMaterials } from './asset-kit.js';
+import { REGIONS, REGION_ORDER } from '../content/world.js';
+
+// The authored districts are laid out once in shared world metres. Every group
+// remains live at the same time; there is no scene swap or loading screen
+// between districts. Connectors are real walkable geometry with matching end
+// elevations and physical gates tied to the canonical unlock set.
+export const WORLD_LAYOUT = Object.freeze({
+  station: { x: 0, z: 0, spawn: { x: 0.2, z: 2.25 } },
+  ward: { x: -92, z: -4, spawn: { x: 0, z: 5.4 } },
+  canopy: { x: 92, z: -4, spawn: { x: -3.5, z: 6.5 } },
+  lungworks: { x: 92, z: 76, spawn: { x: 0, z: 5.5 } },
+  salt: { x: 184, z: 30, spawn: { x: 0, z: 5.2 } },
+  orchard: { x: 184, z: -54, spawn: { x: -6, z: 5.2 } },
+  engine: { x: 276, z: -12, spawn: { x: 0, z: 5.4 } },
+  sound: { x: -92, z: 76, spawn: { x: -3, z: 5.0 } },
+  northIce: { x: 0, z: -84, spawn: { x: -4, z: 5.0 } },
+  southCoast: { x: 276, z: 68, spawn: { x: 0.5, z: 5.2 } },
+});
+
+// Local rectangular play areas use the real built decks/terraces. A region may
+// have more than one rectangle where its authored plan has a dog-leg.
+export const REGION_WALK_AREAS = Object.freeze({
+  station: [
+    { minX: -19.0, maxX: 23.4, minZ: -0.8, maxZ: 6.05 },
+    { minX: -19.4, maxX: 18.5, minZ: 5.75, maxZ: 11.5 },
+  ],
+  ward: [{ minX: -17.4, maxX: 19.0, minZ: 3.05, maxZ: 7.35 }],
+  canopy: [{ minX: -17.9, maxX: 19.1, minZ: 3.35, maxZ: 10.3 }],
+  lungworks: [{ minX: -17.1, maxX: 17.3, minZ: 3.15, maxZ: 9.25 }],
+  salt: [{ minX: -17.7, maxX: 17.2, minZ: 2.45, maxZ: 8.55 }],
+  orchard: [{ minX: -17.9, maxX: 18.0, minZ: 1.15, maxZ: 10.65 }],
+  engine: [{ minX: -18.3, maxX: 18.6, minZ: 2.85, maxZ: 8.75 }],
+  sound: [{ minX: -13.5, maxX: 14.7, minZ: 1.85, maxZ: 6.65 }],
+  northIce: [{ minX: -17.4, maxX: 18.55, minZ: 0.25, maxZ: 7.8 }],
+  southCoast: [{ minX: -14.4, maxX: 16.0, minZ: -0.15, maxZ: 7.35 }],
+});
+
+const CONNECTION_DEFS = [
+  {
+    id: 'station-ward', a: 'station', b: 'ward', width: 4.8, kind: 'bridge',
+    points: [[-15.2, 2.0], [-19.0, 2.0], [-45.0, 2.3], [-73.0, 2.5], [-77.0, 2.5]], label: 'The Ward Viaduct',
+  },
+  {
+    id: 'station-canopy', a: 'station', b: 'canopy', width: 4.8, kind: 'bridge',
+    points: [[16.0, 4.5], [20.2, 4.5], [47.0, 2.6], [74.1, 2.5], [78.5, 2.5]], label: 'The Hand-Tow Span',
+  },
+  {
+    id: 'station-northIce', a: 'station', b: 'northIce', width: 4.2, kind: 'bridge',
+    points: [[-15.0, 8.0], [-15.0, 11.35], [-15.0, -32.0], [-15.0, -76.3], [-15.0, -80.0]], label: 'The Lantern Ice Road',
+  },
+  {
+    id: 'canopy-lungworks', a: 'canopy', b: 'lungworks', width: 4.4, kind: 'pipe',
+    points: [[88.0, 5.2], [88.0, 6.3], [88.0, 44.0], [88.0, 79.15], [88.0, 83.4]], label: 'The Warm Pipe Walk',
+  },
+  {
+    id: 'canopy-orchard', a: 'canopy', b: 'orchard', width: 4.5, kind: 'high',
+    points: [[107.0, 2.5], [111.1, 1.5], [139.0, 0.0], [139.0, -48.7], [166.1, -48.7], [170.4, -48.7]], label: 'The High Orchard Path',
+  },
+  {
+    id: 'lungworks-salt', a: 'lungworks', b: 'salt', width: 4.5, kind: 'pipe',
+    points: [[105.0, 81.5], [109.3, 81.5], [139.0, 82.0], [139.0, 35.2], [166.3, 35.2], [170.2, 35.2]], label: 'The Salt Stair',
+  },
+  {
+    id: 'salt-engine', a: 'salt', b: 'engine', width: 4.5, kind: 'stone',
+    points: [[197.2, 35.2], [201.2, 35.2], [229.0, 35.2], [229.0, -6.5], [257.7, -6.5], [261.5, -6.5]], label: 'The Calibration Stair',
+  },
+  {
+    id: 'orchard-engine', a: 'orchard', b: 'engine', width: 4.5, kind: 'high',
+    points: [[198.0, -48.7], [202.0, -48.7], [229.0, -48.7], [229.0, -9.2], [276.0, -9.2], [276.0, -5.0]], label: 'The Engine Aqueduct',
+  },
+  {
+    id: 'ward-sound', a: 'ward', b: 'sound', width: 4.7, kind: 'water',
+    points: [[-92.0, -0.2], [-92.0, 3.35], [-92.0, 40.0], [-92.0, 77.85], [-92.0, 81.2]], label: 'The Outer Sound Ferry Walk',
+  },
+  {
+    id: 'engine-southCoast', a: 'engine', b: 'southCoast', width: 4.6, kind: 'coast',
+    points: [[276.0, -3.25], [276.0, 0.0], [276.0, 32.0], [276.0, 67.85], [276.0, 72.2]], label: 'The Ember Coast Descent',
+  },
+  {
+    id: 'salt-southCoast', a: 'salt', b: 'southCoast', width: 4.4, kind: 'coast',
+    points: [[188.0, 36.0], [184.0, 38.55], [230.0, 39.0], [230.0, 70.0], [261.6, 70.0], [265.4, 70.0]], label: 'The Old Shore Path',
+  },
+];
+
+// A few authored districts place a landmark or interaction just outside the
+// main deck. These short internal ramps make every anchor physically walkable.
+const LOCAL_LINK_DEFS = [
+  {
+    id: 'canopy-bridle-ramp', region: 'canopy', width: 3.6, kind: 'stone',
+    points: [[0.2, 3.75], [-0.2, 0.85]], startHeight: 0.25, endHeight: 1.05, label: 'Bridle Approach',
+  },
+  {
+    id: 'lungworks-mine-ramp', region: 'lungworks', width: 3.8, kind: 'stone',
+    points: [[-8.0, 3.55], [-11.2, 1.6]], startHeight: 0.44, endHeight: 0.82, label: 'Mine Ramp',
+  },
+  {
+    id: 'salt-gallery-stair', region: 'salt', width: 3.4, kind: 'stone',
+    points: [[1.5, 2.85], [1.5, -5.65]], startHeight: 0.42, endHeight: 2.12, label: 'Salt Gallery Stair',
+  },
+];
+
+const OBSTACLE_DEFS = {
+  station: [
+    ['bench', 1.25], ['flag', 0.42], ['cup', 0.38], ['plant', 0.64], ['drawer', 1.0],
+    ['kettle', 1.15], ['greenhouse', 2.0], ['shelter', 1.2], ['benchTest', 1.15],
+    ['mapBoard', 0.72], ['calibration', 0.85], ['ferry', 1.0],
+  ],
+  ward: [['bell', 0.8], ['tray', 0.85], ['ledge', 1.2], ['liftDial', 1.05], ['stones', 0.6], ['fen', 0.95]],
+  canopy: [['prints', 0.5], ['refuge', 1.1], ['shelter', 1.1], ['fence', 1.35], ['winch', 1.15], ['report', 0.85], ['rill', 1.0]],
+  lungworks: [['mine', 1.1], ['vent', 1.15], ['rubbing', 0.65], ['heat', 1.1], ['drum', 0.95], ['table', 1.5], ['assembly', 1.25], ['bypass', 1.05]],
+  salt: [['mosaic', 1.45], ['echo', 1.55], ['negative', 1.05], ['bench', 1.35], ['cast', 0.85], ['gallery', 1.05], ['chair', 1.05]],
+  orchard: [['casts', 1.55], ['tuner', 1.3], ['bench', 1.55], ['bloom', 0.9], ['stand', 0.78], ['drawers', 1.2], ['sedgespot', 1.05]],
+  engine: [['model', 1.55], ['levers', 1.3], ['summit', 1.2], ['gallery', 1.05], ['chair', 1.05], ['lens', 0.75], ['shutter', 0.75], ['oru', 0.9]],
+  sound: [['mooring', 1.0], ['feeding', 1.4], ['lead', 0.9], ['panel', 0.8]],
+  northIce: [['mast', 1.0], ['lead', 0.85], ['panel', 0.85], ['mooring', 0.95]],
+  southCoast: [['rookery', 1.5], ['panel', 1.15], ['tunnel', 1.0], ['mooring', 0.9]],
+};
+
+const OBSTACLE_RADIUS = 0.36;
+const KIND_COLORS = {
+  bridge: ['#8f5544', '#e5b26a'], high: ['#5d4666', '#e6bb70'], pipe: ['#48566d', '#e8b659'],
+  stone: ['#6f665c', '#dbc181'], ice: ['#9fb9d3', '#f7db9e'], water: ['#315d72', '#e7b05b'],
+  coast: ['#4f655e', '#e7bb73'],
+};
+
+function rectContains(rect, x, z, pad = 0) {
+  return x >= rect.minX - pad && x <= rect.maxX + pad && z >= rect.minZ - pad && z <= rect.maxZ + pad;
+}
+
+function polylineMetrics(points, x, z) {
+  let best = Infinity;
+  let bestT = 0;
+  let bestY = points[0][2] ?? points[0][1] ?? 0;
+  let travelled = 0;
+  let total = 0;
+  const lengths = [];
+  for (let i = 1; i < points.length; i++) {
+    const d = Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+    lengths.push(d);
+    total += d;
+  }
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    const dx = b[0] - a[0], dz = b[1] - a[1];
+    const len2 = dx * dx + dz * dz;
+    const u = len2 > 1e-9 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / len2)) : 0;
+    const px = a[0] + dx * u, pz = a[1] + dz * u;
+    const dist = Math.hypot(x - px, z - pz);
+    if (dist < best) {
+      best = dist;
+      bestT = total > 0 ? (travelled + lengths[i - 1] * u) / total : 0;
+      bestY = (a[2] ?? 0) + ((b[2] ?? 0) - (a[2] ?? 0)) * u;
+    }
+    travelled += lengths[i - 1];
+  }
+  return { dist: best, t: bestT, y: bestY, length: total };
+}
+
+function makeCanvasGroundTexture() {
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#526154';
+  ctx.fillRect(0, 0, size, size);
+  let s = 8391;
+  const rnd = () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+  for (let i = 0; i < 320; i++) {
+    const x = rnd() * size, y = rnd() * size;
+    const w = 28 + rnd() * 96, h = 5 + rnd() * 24;
+    ctx.globalAlpha = 0.08 + rnd() * 0.13;
+    ctx.fillStyle = ['#32475a', '#7c855f', '#75614c', '#3d645c', '#88745d'][i % 5];
+    ctx.beginPath();
+    ctx.ellipse(x, y, w, h, rnd() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 0.08;
+  for (let i = 0; i < 1500; i++) {
+    ctx.fillStyle = i % 3 ? '#201f30' : '#d2c39c';
+    ctx.fillRect(rnd() * size, rnd() * size, 1.4, 1.4);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(18, 12);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makePathTexture(kind) {
+  const [base, accent] = KIND_COLORS[kind] || KIND_COLORS.stone;
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, size, size);
+  let seed = 1307 + kind.length * 97;
+  const rnd = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  // Interlocking paving / board courses, broken by brush washes.
+  ctx.strokeStyle = 'rgba(24, 25, 39, .34)';
+  ctx.lineWidth = 3;
+  const rowH = kind === 'water' ? 32 : 48;
+  for (let y = 0; y <= size; y += rowH) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(size, y); ctx.stroke();
+    const row = Math.round(y / rowH);
+    const offset = row % 2 ? 44 : 0;
+    for (let x = offset; x <= size; x += 88) {
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, Math.min(size, y + rowH)); ctx.stroke();
+    }
+  }
+  for (let i = 0; i < 110; i++) {
+    ctx.globalAlpha = 0.08 + rnd() * 0.14;
+    ctx.strokeStyle = rnd() > 0.55 ? accent : '#f2dfbb';
+    ctx.lineWidth = 1 + rnd() * 4;
+    const x = rnd() * size, y = rnd() * size;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + 18 + rnd() * 70, y + (rnd() - 0.5) * 8);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 0.25;
+  for (let i = 0; i < 32; i++) {
+    ctx.fillStyle = i % 3 === 0 ? accent : '#273449';
+    ctx.beginPath();
+    ctx.ellipse(rnd() * size, rnd() * size, 1 + rnd() * 3, 0.8 + rnd() * 2, rnd() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+export class OpenWorld {
+  constructor(scene, state, options = {}) {
+    this.scene = scene;
+    this.state = state;
+    this.quality = options.quality || state?.settings?.quality || 'medium';
+    this.root = new THREE.Group();
+    this.root.name = 'OpenWorld:authored-valley';
+    this.scene.add(this.root);
+    this.regions = new Map();
+    this.anchorsByRegion = new Map();
+    this.anchors = {};
+    this.connections = [];
+    this.localLinks = [];
+    this.obstacles = [];
+    this.decorBlockers = [];
+    this.activeRegion = state?.player?.region || 'station';
+    this.activeConnection = null;
+    this.accessSignature = '';
+    this.surfaceHeights = {};
+    this.safeSpawns = {};
+    this.sharedMaterials = createPainterlyMaterials({ seed: 991 });
+    this.buildTerrain();
+    for (const id of REGION_ORDER) this.buildRegion(id, state);
+    this.buildConnections();
+    this.buildLocalLinks();
+    this.carveConnectorSwaths();
+    this.buildObstaclesBounds();
+    this.computeSafeSpawns();
+    this.updateAccess(state, true);
+  }
+
+  buildTerrain() {
+    const material = new THREE.MeshStandardMaterial({
+      map: makeCanvasGroundTexture(), color: '#a4ad98', roughness: 0.98, metalness: 0,
+    });
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(560, 330, 1, 1), material);
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.set(92, -0.78, -2);
+    ground.receiveShadow = true;
+    ground.name = 'Continuous world terrain';
+    this.root.add(ground);
+    this.ground = ground;
+    // Distant hill silhouettes keep the horizon alive between districts.
+    const hillMat = new THREE.MeshStandardMaterial({ color: '#263f55', roughness: 1 });
+    for (let i = 0; i < 24; i++) {
+      const angle = i / 24 * Math.PI * 2;
+      const radiusX = 312, radiusZ = 194;
+      const h = 13 + (i % 5) * 3.5;
+      const hill = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 7), hillMat);
+      hill.scale.set(26 + (i % 3) * 8, h, 18 + (i % 4) * 5);
+      hill.position.set(92 + Math.cos(angle) * radiusX, h * 0.26 - 3.5, -2 + Math.sin(angle) * radiusZ);
+      this.root.add(hill);
+    }
+  }
+
+  buildRegion(id, state) {
+    const layout = WORLD_LAYOUT[id];
+    const region = buildRegion(id, { quality: this.quality, palette: REGIONS[id].palette });
+    region.group.position.set(layout.x, 0, layout.z);
+    region.group.updateMatrixWorld(true);
+    this.root.add(region.group);
+    this.regions.set(id, region);
+    this.surfaceHeights[id] = region.surfaceY ?? 0.4;
+    const anchors = {};
+    const fall = {};
+    for (const [anchorId, anchor] of Object.entries(region.anchors || {})) {
+      const p = anchor.position || anchor;
+      const entry = {
+        region: id, anchorId,
+        x: layout.x + p.x, y: p.y || 0, z: layout.z + p.z,
+        localX: p.x, localZ: p.z,
+        label: anchor.label || anchorId, radius: anchor.radius || 2.4,
+      };
+      anchors[anchorId] = entry;
+      this.anchors[`${id}:${anchorId}`] = entry;
+    }
+    // Some story anchors have no art-kit physical marker; preserve the stable
+    // content fallback contract in global coordinates.
+    for (const [anchorId, def] of Object.entries(region.anchors || {})) {
+      if (anchors[anchorId]) continue;
+      const p = def.position || def;
+      anchors[anchorId] = {
+        region: id, anchorId, x: layout.x + p.x, y: p.y || 0, z: layout.z + p.z,
+        localX: p.x, localZ: p.z, label: def.label || anchorId, radius: def.radius || 2.4,
+      };
+    }
+    this.anchorsByRegion.set(id, anchors);
+    if (id === 'station') {
+      // The region kit supplies the authored static cups/beds/plant. They are
+      // hidden so the live stateful versions can occupy exactly the same
+      // sockets without duplicate, intersecting geometry.
+      for (const name of ['Signal cup', 'Six-handed rooted plant', 'Starter garden beds']) {
+        const duplicate = region.group.getObjectByName(name);
+        if (duplicate) duplicate.visible = false;
+      }
+    }
+    // A locked district is still physically present at the edge of the same
+    // world; it remains dim/quiet until its route opens.
+    region.group.userData.id = id;
+    region.group.userData.layout = layout;
+  }
+
+  buildConnections() {
+    const materials = new Map();
+    for (const def of CONNECTION_DEFS) {
+      const startH = this.surfaceHeights[def.a] ?? 0.4;
+      const endH = this.surfaceHeights[def.b] ?? 0.4;
+      const points = this.curveConnectionPoints(def.points, startH, endH);
+      const graph = {
+        ...def,
+        points: points.map((p) => [p.x, p.z, p.y]),
+        startHeight: startH,
+        endHeight: endH,
+        open: false,
+      };
+      const group = new THREE.Group();
+      group.name = `Connector:${def.id}`;
+      this.root.add(group);
+      graph.group = group;
+      graph.mesh = this.makeRibbonMesh(graph, materials);
+      group.add(graph.mesh);
+      graph.centerLine = this.makeCenterLine(graph);
+      group.add(graph.centerLine);
+      graph.lights = this.makePathLights(graph);
+      for (const light of graph.lights) group.add(light);
+      graph.columns = this.makeBridgeColumns(graph);
+      for (const col of graph.columns) group.add(col);
+      graph.trees = this.makeRoadsideTrees(graph);
+      for (const tree of graph.trees) group.add(tree);
+      graph.gate = this.makeGate(graph);
+      group.add(graph.gate);
+      this.connections.push(graph);
+    }
+  }
+
+  curveConnectionPoints(rawPoints, startH, endH) {
+    const dense = [];
+    const waypoints = rawPoints.map(([x, z]) => new THREE.Vector3(x, 0, z));
+    const curve = new THREE.CatmullRomCurve3(waypoints, false, 'catmullrom', 0.22);
+    const length = curve.getLength();
+    const segments = Math.max(8, Math.ceil(length / 2.4));
+    for (let i = 0; i <= segments; i++) {
+      const t = i / segments;
+      const p = curve.getPoint(t);
+      dense.push({ x: p.x, z: p.z, y: startH + (endH - startH) * t });
+    }
+    return dense;
+  }
+
+  makeRibbonMesh(conn, cache) {
+    const points = conn.points;
+    const width = conn.width;
+    const topVerts = [];
+    const topUvs = [];
+    const topIndices = [];
+    const sideVerts = [];
+    const sideIndices = [];
+    const thickness = 0.42;
+    const leftTop = [], rightTop = [], leftBot = [], rightBot = [];
+    let arc = 0;
+    const arcs = [];
+    for (let i = 0; i < points.length; i++) {
+      if (i > 0) arc += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+      arcs.push(arc);
+      const prev = points[Math.max(0, i - 1)], next = points[Math.min(points.length - 1, i + 1)];
+      const dx = next[0] - prev[0], dz = next[1] - prev[1];
+      const len = Math.hypot(dx, dz) || 1;
+      const nx = -dz / len, nz = dx / len;
+      const [x, z, y] = points[i];
+      leftTop.push(new THREE.Vector3(x + nx * width / 2, y, z + nz * width / 2));
+      rightTop.push(new THREE.Vector3(x - nx * width / 2, y, z - nz * width / 2));
+      leftBot.push(new THREE.Vector3(x + nx * width / 2, y - thickness, z + nz * width / 2));
+      rightBot.push(new THREE.Vector3(x - nx * width / 2, y - thickness, z - nz * width / 2));
+    }
+    for (let i = 0; i < points.length; i++) {
+      const l = leftTop[i], r = rightTop[i];
+      topVerts.push(l.x, l.y + 0.012, l.z, r.x, r.y + 0.012, r.z);
+      topUvs.push(0, arcs[i] / 2.4, width / 2.4, arcs[i] / 2.4);
+      if (i < points.length - 1) {
+        const a = i * 2, b = (i + 1) * 2;
+        topIndices.push(a, a + 1, b, a + 1, b + 1, b);
+      }
+    };
+    const pushSide = (a, b, c, d) => {
+      const base = sideVerts.length / 3;
+      sideVerts.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, d.x, d.y, d.z);
+      sideIndices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    };
+    for (let i = 0; i < points.length - 1; i++) {
+      pushSide(leftTop[i], leftTop[i + 1], leftBot[i + 1], leftBot[i]);
+      pushSide(rightTop[i + 1], rightTop[i], rightBot[i], rightBot[i + 1]);
+      pushSide(leftBot[i], leftBot[i + 1], rightBot[i + 1], rightBot[i]);
+    }
+    const [baseColor, edgeColor] = KIND_COLORS[conn.kind] || KIND_COLORS.stone;
+    let material = cache.get(`top:${conn.kind}`);
+    if (!material) {
+      material = new THREE.MeshStandardMaterial({
+        map: makePathTexture(conn.kind), color: '#f1e3cb',
+        roughness: conn.kind === 'ice' ? 0.33 : 0.84, metalness: conn.kind === 'ice' ? 0.05 : 0.02,
+        side: THREE.DoubleSide, emissive: conn.kind === 'pipe' ? '#172235' : '#000000', emissiveIntensity: 0.2,
+      });
+      cache.set(`top:${conn.kind}`, material);
+    }
+    let sideMaterial = cache.get(`side:${conn.kind}`);
+    if (!sideMaterial) {
+      sideMaterial = new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.9, metalness: 0.02, side: THREE.DoubleSide });
+      cache.set(`side:${conn.kind}`, sideMaterial);
+    }
+    const topGeo = new THREE.BufferGeometry();
+    topGeo.setAttribute('position', new THREE.Float32BufferAttribute(topVerts, 3));
+    topGeo.setAttribute('uv', new THREE.Float32BufferAttribute(topUvs, 2));
+    topGeo.setIndex(topIndices);
+    topGeo.computeVertexNormals();
+    const sideGeo = new THREE.BufferGeometry();
+    sideGeo.setAttribute('position', new THREE.Float32BufferAttribute(sideVerts, 3));
+    sideGeo.setIndex(sideIndices);
+    sideGeo.computeVertexNormals();
+    const group = new THREE.Group();
+    const top = new THREE.Mesh(topGeo, material);
+    top.receiveShadow = true;
+    top.castShadow = true;
+    const sides = new THREE.Mesh(sideGeo, sideMaterial);
+    sides.receiveShadow = true;
+    sides.castShadow = true;
+    group.add(top, sides);
+    group.name = `Walkable ribbon:${conn.id}`;
+    return group;
+  }
+
+  makeCenterLine(conn) {
+    const verts = [];
+    const points = conn.points;
+    const half = 0.11;
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i];
+      const dx = b[0] - a[0], dz = b[1] - a[1];
+      const len = Math.hypot(dx, dz) || 1;
+      const nx = -dz / len * half, nz = dx / len * half;
+      const aL = [a[0] + nx, a[2] + 0.025, a[1] + nz], aR = [a[0] - nx, a[2] + 0.025, a[1] - nz];
+      const bL = [b[0] + nx, b[2] + 0.025, b[1] + nz], bR = [b[0] - nx, b[2] + 0.025, b[1] - nz];
+      verts.push(...aL, ...aR, ...bR, ...aL, ...bR, ...bL);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    geo.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ color: '#f2dfbb', roughness: 0.55, metalness: 0.12, transparent: true, opacity: 0.72 });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.renderOrder = 2;
+    return mesh;
+  }
+
+  makePathLights(conn) {
+    const lights = [];
+    const step = 11.5;
+    const total = conn.points.length;
+    for (let i = 1; i < total; i++) {
+      const a = conn.points[i - 1], b = conn.points[i];
+      const dx = b[0] - a[0], dz = b[1] - a[1];
+      const len = Math.hypot(dx, dz) || 1;
+      const nx = -dz / len, nz = dx / len;
+      for (let d = step * 0.55; d < len; d += step) {
+        const u = d / len;
+        const side = (Math.round((i + d) / step) % 2 === 0 ? 1 : -1);
+        const x = a[0] + dx * u + nx * side * (conn.width / 2 + 0.9);
+        const z = a[1] + dz * u + nz * side * (conn.width / 2 + 0.9);
+        const y = a[2] + (b[2] - a[2]) * u;
+        const lamp = createLamp({
+          height: 1.55, light: true, intensity: 0.85, distance: 6,
+          color: conn.kind === 'ice' ? '#ffd08a' : '#ffd28a', seed: i * 17 + d,
+          materials: this.sharedMaterials,
+        });
+        lamp.scale.setScalar(0.9);
+        lamp.position.set(x, y, z);
+        lamp.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+        lights.push(lamp);
+      }
+    }
+    return lights;
+  }
+
+  makeBridgeColumns(conn) {
+    const columns = [];
+    if (!['bridge', 'high', 'pipe'].includes(conn.kind)) return columns;
+    const points = conn.points;
+    let acc = 0;
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i];
+      const seg = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (acc + seg < 12) { acc += seg; continue; }
+      acc = 0;
+      const x = (a[0] + b[0]) / 2, z = (a[1] + b[1]) / 2, y = (a[2] + b[2]) / 2;
+      const h = Math.max(1.0, y - 0.32 + 2.0);
+      const mat = new THREE.MeshStandardMaterial({ color: '#514a51', roughness: 0.86 });
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.62, h, 10), mat);
+      col.position.set(x, y - h / 2 - 0.3, z);
+      col.castShadow = true; col.receiveShadow = true;
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(conn.width * 0.7, 0.22, 0.7), mat);
+      cap.position.set(x, y - 0.55, z);
+      cap.castShadow = true; cap.receiveShadow = true;
+      columns.push(col, cap);
+    }
+    return columns;
+  }
+
+  makeRoadsideTrees(conn) {
+    const trees = [];
+    const points = conn.points;
+    const step = 8.2;
+    let serial = 0;
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i];
+      const dx = b[0] - a[0], dz = b[1] - a[1];
+      const len = Math.hypot(dx, dz) || 1;
+      const nx = -dz / len, nz = dx / len;
+      for (let d = step * 0.42; d < len; d += step * 1.45) {
+        if ((serial + i) % 3 === 0) { serial++; continue; }
+        const u = d / len;
+        const side = serial % 2 === 0 ? 1 : -1;
+        const off = conn.width / 2 + 4.8 + (serial % 3) * 0.8;
+        const x = a[0] + dx * u + nx * side * off;
+        const z = a[1] + dz * u + nz * side * off;
+        const y = -0.62;
+        const tree = createTree({
+          scale: 0.42 + (serial % 4) * 0.055,
+          style: serial % 5 === 0 ? 'violet' : serial % 4 === 0 ? 'gold' : 'round',
+          seed: 1000 + serial * 11,
+          materials: this.sharedMaterials,
+        });
+        tree.position.set(x, y, z);
+        tree.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+        trees.push(tree);
+        serial++;
+      }
+    }
+    return trees;
+  }
+
+  makeGate(conn) {
+    const group = new THREE.Group();
+    group.name = `Route gate:${conn.id}`;
+    const a = conn.points[0], b = conn.points[1];
+    const dx = b[0] - a[0], dz = b[1] - a[1];
+    const len = Math.hypot(dx, dz) || 1;
+    const nx = -dz / len, nz = dx / len;
+    const gateT = Math.min(2.2, len * 0.35);
+    const cx = a[0] + dx / len * gateT;
+    const cz = a[1] + dz / len * gateT;
+    const cy = a[2] + (b[2] - a[2]) * (gateT / len);
+    const baseMat = new THREE.MeshStandardMaterial({ color: '#3a3441', roughness: 0.68, metalness: 0.3 });
+    const redMat = new THREE.MeshStandardMaterial({ color: '#e13f32', emissive: '#ae271f', emissiveIntensity: 0.6, roughness: 0.45 });
+    for (const s of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.55, 0.24), baseMat);
+      post.position.set(cx + nx * s * conn.width * 0.52, cy + 0.77, cz + nz * s * conn.width * 0.52);
+      post.rotation.y = Math.atan2(dx, dz);
+      post.castShadow = true;
+      group.add(post);
+    }
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(conn.width * 1.04, 0.18, 0.2), redMat);
+    bar.position.set(cx, cy + 0.85, cz);
+    bar.rotation.y = Math.atan2(dx, dz);
+    bar.castShadow = true;
+    group.add(bar);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), redMat.clone());
+    lamp.position.set(cx, cy + 1.55, cz);
+    group.add(lamp);
+    group.userData.bar = bar;
+    group.userData.lamp = lamp;
+    return group;
+  }
+
+  buildLocalLinks() {
+    for (const def of LOCAL_LINK_DEFS) {
+      const layout = WORLD_LAYOUT[def.region];
+      const points = this.curveConnectionPoints(
+        def.points.map(([x, z]) => [layout.x + x, layout.z + z]),
+        def.startHeight, def.endHeight,
+      );
+      const graph = {
+        ...def, points: points.map((p) => [p.x, p.z, p.y]),
+        startHeight: def.startHeight, endHeight: def.endHeight, open: true, internal: true,
+      };
+      const group = new THREE.Group();
+      group.name = `LocalLink:${def.id}`;
+      graph.group = group;
+      graph.mesh = this.makeRibbonMesh(graph, new Map());
+      group.add(graph.mesh);
+      graph.centerLine = this.makeCenterLine(graph);
+      group.add(graph.centerLine);
+      this.root.add(group);
+      this.localLinks.push(graph);
+    }
+  }
+
+  carveConnectorSwaths() {
+    this.root.updateMatrixWorld(true);
+    for (const [id, region] of this.regions) {
+      const layout = WORLD_LAYOUT[id];
+      const playRects = REGION_WALK_AREAS[id];
+      const related = this.connections.filter((c) => c.a === id || c.b === id);
+      if (!related.length) continue;
+      region.group.traverse((o) => {
+        if (!o.isMesh) return;
+        const box = new THREE.Box3().setFromObject(o);
+        const center = box.getCenter(new THREE.Vector3());
+        const size = box.getSize(new THREE.Vector3());
+        for (const conn of related) {
+          const m = polylineMetrics(conn.points, center.x, center.z);
+          const radius = Math.min(4.0, Math.max(size.x, size.z) * 0.43);
+          if (m.dist <= conn.width / 2 + radius) {
+            o.visible = false;
+            o.userData.openWorldCarved = true;
+            break;
+          }
+        }
+      });
+    }
+  }
+
+  buildObstaclesBounds() {
+    for (const [regionId, list] of Object.entries(OBSTACLE_DEFS)) {
+      const layout = WORLD_LAYOUT[regionId];
+      for (const [anchorId, radius] of list) {
+        const anchor = this.anchorsByRegion.get(regionId)?.[anchorId];
+        if (!anchor) continue;
+        this.obstacles.push({
+          region: regionId, anchorId, x: layout.x + anchor.localX, z: layout.z + anchor.localZ, radius,
+        });
+      }
+    }
+    const station = WORLD_LAYOUT.station;
+    for (const [lx, lz] of [
+      [6.91, 3.22], [8.79, 3.22], [6.91, 4.88], [8.79, 4.88],
+      [6.91, 6.77], [8.79, 6.77], [6.91, 8.43], [8.79, 8.43],
+    ]) {
+      this.obstacles.push({
+        region: 'station', anchorId: 'plot', x: station.x + lx, z: station.z + lz, radius: 0.62,
+      });
+    }
+    this.buildDecorBlockers();
+  }
+
+  buildDecorBlockers() {
+    const visibleTree = (o, root) => {
+      let p = o;
+      while (p && p !== root) {
+        if (!p.visible) return false;
+        p = p.parent;
+      }
+      return true;
+    };
+    for (const [id, region] of this.regions) {
+      const layout = WORLD_LAYOUT[id];
+      const surface = this.surfaceHeights[id] ?? 0.4;
+      const anchors = Object.values(this.anchorsByRegion.get(id) || {});
+      const playRects = REGION_WALK_AREAS[id];
+      region.group.updateMatrixWorld(true);
+      region.group.traverse((o) => {
+        if (!o.isMesh || !visibleTree(o, region.group)) return;
+        const box = new THREE.Box3().setFromObject(o);
+        const size = box.getSize(new THREE.Vector3());
+        // Floors, paving, ground planes and backdrop walls are not body-height blockers.
+        if (size.y < 0.3 || box.max.y < surface + 0.28 || box.min.y > surface + 2.2) return;
+        if (size.x > 6.5 || size.z > 6.5) return;
+        const center = box.getCenter(new THREE.Vector3());
+        const lx = center.x - layout.x, lz = center.z - layout.z;
+        if (!playRects.some((rect) => rectContains(rect, lx, lz, 0.15))) return;
+        if (anchors.some((a) => Math.hypot(center.x - a.x, center.z - a.z) < (a.radius || 2) + 0.6)) return;
+        const pad = 0.26;
+        this.decorBlockers.push({
+          region: id,
+          minX: Math.max(layout.x + Math.min(...playRects.map((r) => r.minX)), box.min.x - pad),
+          maxX: Math.min(layout.x + Math.max(...playRects.map((r) => r.maxX)), box.max.x + pad),
+          minZ: Math.max(layout.z + Math.min(...playRects.map((r) => r.minZ)), box.min.z - pad),
+          maxZ: Math.min(layout.z + Math.max(...playRects.map((r) => r.maxZ)), box.max.z + pad),
+        });
+      });
+    }
+  }
+
+  computeSafeSpawns() {
+    const openAll = { world: { unlocked: Object.keys(WORLD_LAYOUT) } };
+    for (const [id, layout] of Object.entries(WORLD_LAYOUT)) {
+      const desired = { x: layout.x + layout.spawn.x, z: layout.z + layout.spawn.z };
+      const rects = REGION_WALK_AREAS[id];
+      const candidates = [];
+      for (const rect of rects) {
+        for (let lx = rect.minX + 0.75; lx <= rect.maxX - 0.75; lx += 0.5) {
+          for (let lz = rect.minZ + 0.75; lz <= rect.maxZ - 0.75; lz += 0.5) {
+            const x = layout.x + lx, z = layout.z + lz;
+            if (!this.isWalkable(x, z, openAll)) continue;
+            candidates.push({ x, z, d: Math.hypot(x - desired.x, z - desired.z) });
+          }
+        }
+      }
+      candidates.sort((a, b) => a.d - b.d);
+      let chosen = candidates[0] || desired;
+      // Prefer a reachable spot from which every authored anchor can be
+      // approached. The grid is local and small, so this stays deterministic.
+      const anchorTargets = Object.values(this.anchorsByRegion.get(id) || {});
+      for (const candidate of candidates.slice(0, 80)) {
+        const step = 0.5;
+        const key = (x, z) => `${Math.round(x / step)},${Math.round(z / step)}`;
+        const queue = [[candidate.x, candidate.z]];
+        const seen = new Map([[key(candidate.x, candidate.z), [candidate.x, candidate.z]]]);
+        let head = 0;
+        while (head < queue.length && seen.size < 5000) {
+          const [x, z] = queue[head++];
+          for (const [dx, dz] of [[step, 0], [-step, 0], [0, step], [0, -step]]) {
+            const nx = x + dx, nz = z + dz, k = key(nx, nz);
+            if (seen.has(k) || !this.isWalkable(nx, nz, openAll)) continue;
+            seen.set(k, [nx, nz]);
+            queue.push([nx, nz]);
+          }
+        }
+        const points = [...seen.values()];
+        const allReachable = anchorTargets.every((a) =>
+          points.some(([x, z]) => Math.hypot(x - a.x, z - a.z) <= Math.max(0.9, (a.radius || 2) - 0.05)));
+        if (allReachable) { chosen = candidate; break; }
+      }
+      this.safeSpawns[id] = { x: chosen.x, z: chosen.z };
+    }
+  }
+
+  updateAccess(state, force = false) {
+    if (!state) return;
+    const unlocked = state.world?.unlocked || ['station'];
+    const sig = unlocked.slice().sort().join('|');
+    if (!force && sig === this.accessSignature) return;
+    this.accessSignature = sig;
+    for (const conn of this.connections) {
+      conn.open = unlocked.includes(conn.a) && unlocked.includes(conn.b);
+      if (conn.gate) conn.gate.visible = !conn.open;
+      if (conn.mesh) conn.mesh.visible = conn.open;
+      if (conn.centerLine) conn.centerLine.visible = conn.open;
+      for (const child of conn.lights || []) child.visible = conn.open;
+      for (const child of conn.columns || []) child.visible = conn.open;
+      for (const child of conn.trees || []) child.visible = conn.open;
+      if (conn.group) conn.group.userData.open = conn.open;
+    }
+    for (const [id, region] of this.regions) {
+      const open = unlocked.includes(id);
+      region.group.visible = true;
+      region.group.traverse?.((o) => {
+        if (o.isLight) o.intensity = o.userData.baseIntensity ?? (o.userData.baseIntensity = o.intensity);
+      });
+      region.group.userData.unlocked = open;
+    }
+  }
+
+  getRegion(id) {
+    return this.regions.get(id) || null;
+  }
+
+  anchor(regionId, anchorId) {
+    return this.anchorsByRegion.get(regionId)?.[anchorId] || null;
+  }
+
+  spawn(regionId) {
+    const safe = this.safeSpawns[regionId];
+    if (safe) return { x: safe.x, z: safe.z, region: regionId, y: this.surfaceHeights[regionId] ?? 0.4 };
+    const layout = WORLD_LAYOUT[regionId];
+    return {
+      x: layout.x + layout.spawn.x,
+      z: layout.z + layout.spawn.z,
+      region: regionId,
+      y: this.surfaceHeights[regionId] ?? 0.4,
+    };
+  }
+
+  regionAt(x, z) {
+    for (const [id, layout] of Object.entries(WORLD_LAYOUT)) {
+      const lx = x - layout.x, lz = z - layout.z;
+      if (REGION_WALK_AREAS[id].some((rect) => rectContains(rect, lx, lz, 0.12))) return id;
+    }
+    return null;
+  }
+
+  connectionAt(x, z, state) {
+    for (const conn of [...this.localLinks, ...this.connections]) {
+      if (!conn.internal && !conn.open) continue;
+      const m = polylineMetrics(conn.points, x, z);
+      if (m.dist <= conn.width / 2 - 0.32) return { conn, metrics: m };
+    }
+    return null;
+  }
+
+  groundHeightAt(x, z) {
+    const local = this.localLinkAt(x, z);
+    if (local) return local.metrics.y;
+    for (const [id, layout] of Object.entries(WORLD_LAYOUT)) {
+      const lx = x - layout.x, lz = z - layout.z;
+      if (REGION_WALK_AREAS[id].some((rect) => rectContains(rect, lx, lz, 0.2))) return this.surfaceHeights[id] ?? 0.4;
+    }
+    const found = this.connectionAt(x, z, this.lastState);
+    return found ? found.metrics.y : -0.62;
+  }
+
+  localLinkAt(x, z) {
+    for (const link of this.localLinks) {
+      const m = polylineMetrics(link.points, x, z);
+      if (m.dist <= link.width / 2 - 0.26) return { conn: link, metrics: m };
+    }
+    return null;
+  }
+
+  obstacleAt(regionId, localX, localZ) {
+    for (const o of this.obstacles) {
+      if (o.region !== regionId) continue;
+      const dx = localX - (o.x - WORLD_LAYOUT[regionId].x);
+      const dz = localZ - (o.z - WORLD_LAYOUT[regionId].z);
+      if (dx * dx + dz * dz < (o.radius + OBSTACLE_RADIUS) ** 2) return o;
+    }
+    return null;
+  }
+
+  decorObstacleAt(regionId, x, z) {
+    for (const b of this.decorBlockers) {
+      if (b.region !== regionId) continue;
+      if (x >= b.minX - OBSTACLE_RADIUS && x <= b.maxX + OBSTACLE_RADIUS &&
+          z >= b.minZ - OBSTACLE_RADIUS && z <= b.maxZ + OBSTACLE_RADIUS) return b;
+    }
+    return null;
+  }
+
+  isWalkable(x, z, state) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+    this.lastState = state;
+    const unlocked = state?.world?.unlocked || ['station'];
+    // The authored connector center swath always owns its approach apron,
+    // even where it overlaps a decorative collider at a district entrance.
+    for (const conn of this.connections) {
+      if (!conn.open) continue;
+      const m = polylineMetrics(conn.points, x, z);
+      if (m.dist <= conn.width / 2 - 0.38) return true;
+    }
+    for (const [id, layout] of Object.entries(WORLD_LAYOUT)) {
+      const lx = x - layout.x, lz = z - layout.z;
+      if (REGION_WALK_AREAS[id].some((rect) => rectContains(rect, lx, lz, 0.05))) {
+        if (!unlocked.includes(id)) return false;
+        if (this.obstacleAt(id, lx, lz)) return false;
+        if (this.decorObstacleAt(id, x, z)) return false;
+        return true;
+      }
+    }
+    const local = this.localLinkAt(x, z);
+    if (local) {
+      const reg = local.conn.region;
+      return unlocked.includes(reg);
+    }
+    for (const conn of this.connections) {
+      if (!conn.open) continue;
+      const m = polylineMetrics(conn.points, x, z);
+      if (m.dist <= conn.width / 2 - 0.34) return true;
+    }
+    return false;
+  }
+
+  normalizePlayerPosition(state) {
+    if (!state?.player) return;
+    state.world.unlocked = state.world.unlocked?.length ? state.world.unlocked : ['station'];
+    this.updateAccess(state, true);
+    let x = state.player.x, z = state.player.z;
+    const region = state.player.region;
+    // Legacy local saves used coordinates centred at (0,0) for every district.
+    const layout = WORLD_LAYOUT[region];
+    if (layout && (region !== 'station') && Math.abs(x) < 27 && Math.abs(z) < 20 && !this.isWalkable(x, z, state)) {
+      // Treat as a local-coordinate save and lift it onto the district origin.
+      x += layout.x; z += layout.z;
+    }
+    if (!this.isWalkable(x, z, state)) {
+      const spawn = this.spawn(region);
+      x = spawn.x; z = spawn.z;
+    }
+    state.player.x = x;
+    state.player.z = z;
+  }
+
+  nearestConnectionLabel(x, z) {
+    for (const conn of [...this.localLinks, ...this.connections]) {
+      if (!conn.internal && !conn.open) continue;
+      const m = polylineMetrics(conn.points, x, z);
+      if (m.dist <= conn.width / 2 + 0.1) return conn.label || conn.id;
+    }
+    return null;
+  }
+
+  update(time, dt, state, activeRegion) {
+    this.lastState = state;
+    this.updateAccess(state);
+    const layout = WORLD_LAYOUT[activeRegion] || WORLD_LAYOUT.station;
+    const nearby = new Set([activeRegion]);
+    for (const conn of this.connections) {
+      if (conn.open && (conn.a === activeRegion || conn.b === activeRegion)) {
+        nearby.add(conn.a); nearby.add(conn.b);
+      }
+    }
+    for (const conn of this.connections) {
+      const group = conn.group;
+      const first = conn.points[0], last = conn.points[conn.points.length - 1];
+      const near = Math.min(
+        Math.hypot(state.player.x - first[0], state.player.z - first[1]),
+        Math.hypot(state.player.x - last[0], state.player.z - last[1]),
+      ) < 66;
+      group.visible = conn.open ? near : near;
+    }
+    for (const [id, region] of this.regions) {
+      if (nearby.has(id) || id === activeRegion) region.update(time, dt, state);
+    }
+    for (const conn of this.connections) {
+      if (!conn.group.visible) continue;
+      for (const lamp of conn.lights) lamp.userData.animate?.(time + lamp.position.x * 0.02);
+    }
+  }
+
+  dispose() {
+    for (const region of this.regions.values()) region.dispose?.();
+    this.regions.clear();
+    this.root.traverse((o) => {
+      if (o.isMesh) {
+        o.geometry?.dispose?.();
+        if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose?.());
+        else o.material?.dispose?.();
+      }
+    });
+    this.scene.remove(this.root);
+    this.sharedMaterials?.userData?.dispose?.();
+  }
+}
+
+export function worldAnchorsForOpenWorld(world) {
+  return world.anchors;
+}

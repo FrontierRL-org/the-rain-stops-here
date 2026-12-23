@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+  <meta name="theme-color" content="#17253e">
+  <meta name="description" content="The Rain Stops Here — a local Three.js farming adventure about a small stationkeeper, an empty railway, and a valley that answers in its own time.">
+  <title>The Rain Stops Here</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2320213b'/%3E%3Cpath d='M31 52V17' stroke='%23e2ac52' stroke-width='5'/%3E%3Cpath d='M32 19l23 6-9 7 10 8-24-2z' fill='%23e64632'/%3E%3Ccircle cx='29' cy='12' r='6' fill='%23f2dfbb'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./src/styles.css">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three/build/three.module.js",
+      "three/addons/": "./vendor/three/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <main id="app" aria-label="The Rain Stops Here">
+    <canvas id="world" aria-label="The station and garden of The Rain Stops Here" tabindex="0"></canvas>
+    <div id="vignette" aria-hidden="true"></div>
+    <div id="weather-veil" aria-hidden="true"></div>
+
+    <section id="loading" class="loading" aria-live="polite">
+      <div class="loading-ticket">
+        <span class="ticket-kicker">LAST SERVICE • LOCAL EDITION</span>
+        <h1>The Rain Stops Here</h1>
+        <p id="loading-text">Waking the platform…</p>
+        <div class="loading-bar"><i id="loading-progress"></i></div>
+      </div>
+    </section>
+
+    <section id="title-screen" class="title-screen" hidden>
+      <div class="title-copy">
+        <span class="eyebrow">A small stationkeeper • an empty railway • a living valley</span>
+        <h1>The Rain<br><em>Stops Here</em></h1>
+        <p class="title-lede">Every evening at 6:12, a small creature raises a red flag for a train that has not arrived in three hundred years.</p>
+        <div class="title-actions">
+          <button id="btn-continue" class="btn btn-primary" hidden>Continue journey</button>
+          <button id="btn-new" class="btn btn-primary">New journey</button>
+          <button id="btn-title-film" class="btn">Film room</button>
+          <button id="btn-title-settings" class="btn btn-quiet">Settings</button>
+        </div>
+        <div class="title-foot">
+          <span>Offline • local saves • no account</span>
+          <button id="btn-memorials" class="link-btn">Memorials</button>
+        </div>
+      </div>
+      <div class="title-stamp" aria-hidden="true">
+        <span>18:12</span>
+        <i></i>
+        <b>Platform 1</b>
+      </div>
+    </section>
+
+    <section id="hud" class="hud" hidden>
+      <div class="hud-top-left">
+        <button id="clock-pill" class="clock-pill" aria-label="Open journal time and weather">
+          <span class="clock-crescent" aria-hidden="true"></span>
+          <span class="clock-copy">
+            <strong id="clock-time">16:52</strong>
+            <small id="clock-day">Day 1 • Mist • Clearing evening</small>
+          </span>
+        </button>
+        <div class="vitals" aria-label="Player state">
+          <span id="health-petals" class="petals" title="Health"></span>
+          <span class="meter energy" title="Energy"><i id="energy-fill"></i></span>
+          <span class="meter hunger" title="Hunger"><i id="hunger-fill"></i></span>
+          <span class="water-chip" title="Watering can"><b id="water-charge">2</b><i></i></span>
+        </div>
+        <div id="region-chip" class="region-chip">
+          <span id="region-kicker">THE LAST PLATFORM</span>
+          <strong id="region-tagline">Something to come back to</strong>
+        </div>
+      </div>
+
+      <div class="hud-top-right">
+        <div class="hud-buttons">
+          <button class="icon-btn" data-caption="Journal" data-qa="journal" id="btn-journal" aria-label="Open journal (J)" title="Journal — J"><span class="icon-slot" data-icon="journal"></span><kbd>J</kbd></button>
+          <button class="icon-btn" data-caption="Map" id="btn-map" aria-label="Open map (M)" title="Map — M"><span class="icon-slot" data-icon="map"></span><kbd>M</kbd></button>
+          <button class="icon-btn" data-caption="Build" id="btn-build" aria-label="Open building plans (B)" title="Build — B"><span class="icon-slot" data-icon="build"></span><kbd>B</kbd></button>
+          <button class="icon-btn" data-caption="Pause" id="btn-pause" aria-label="Pause (Esc)" title="Pause — Esc"><span class="icon-slot" data-icon="pause"></span></button>
+        </div>
+        <button id="lead-chip" class="lead-chip" aria-label="Open current story lead">
+          <span id="lead-thread">I • THE STATIONKEEPER</span>
+          <strong id="lead-title">The salute</strong>
+          <small id="lead-hint">Be on the platform at 18:12.</small>
+        </button>
+        <div id="save-stamp" class="save-stamp" aria-live="polite"><i></i><span>ticket drying</span></div>
+      </div>
+
+      <div id="world-banners" class="world-banners">
+        <div id="signal-banner" class="signal-banner" hidden>
+          <span class="signal-dot"></span>
+          <div><strong>18:12</strong><small id="signal-banner-text">The evening signal has arrived.</small></div>
+          <button id="signal-resolve" class="btn btn-small">Go to the flag</button>
+        </div>
+
+        <div id="migration-banner" class="migration-banner" hidden>
+          <span>THE GREAT MIGRATION</span>
+          <div class="migration-track"><i id="migration-fill"></i></div>
+          <small id="migration-text">Bodies are gathering beyond the canopy.</small>
+        </div>
+      </div>
+
+      <div id="context-area" class="context-area">
+        <div id="row-preview" class="row-preview" hidden></div>
+        <button id="context-primary" class="context-primary" aria-label="Use nearby object">
+          <kbd>E</kbd><span id="context-label">Look around</span>
+        </button>
+        <button id="context-more" class="context-more" aria-label="Show all actions" title="All actions — C">
+          <span>•••</span>
+        </button>
+      </div>
+
+      <div id="action-cluster" class="action-cluster" aria-label="Play actions">
+        <button id="btn-tool" data-qa="wheel" class="action-btn small" aria-label="Change tool (Q)">
+          <span id="tool-glyph" class="icon-slot" data-icon="can"></span><small id="tool-name">Can</small><kbd>Q</kbd>
+        </button>
+        <button id="btn-inspect" class="action-btn small" aria-label="Inspect or show actions (C)">
+          <span class="icon-slot" data-icon="inspect"></span><small>Inspect</small><kbd>C</kbd>
+        </button>
+        <button id="btn-use" data-qa="pour" class="action-btn primary" aria-label="Use tool or nearby object (E)">
+          <span id="use-glyph" class="icon-slot" data-icon="spark"></span><small id="use-label">Use</small><kbd>E</kbd>
+        </button>
+        <button id="btn-evade" class="action-btn small" aria-label="Evade (Space)">
+          <span class="icon-slot" data-icon="evade"></span><small>Evade</small><kbd>␣</kbd>
+        </button>
+      </div>
+
+      <div id="touch-stick" class="touch-stick" aria-label="Movement joystick">
+        <div class="stick-ring"><i id="stick-knob"></i></div>
+      </div>
+
+      <div id="dialogue-card" class="dialogue-card" hidden role="dialog" aria-live="polite">
+        <div class="dialogue-speaker" id="dialogue-speaker"></div>
+        <p id="dialogue-text"></p>
+        <div id="dialogue-choices" class="dialogue-choices"></div>
+        <button id="dialogue-continue" class="btn btn-small">Continue <kbd>E</kbd></button>
+      </div>
+
+      <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+    </section>
+
+    <section id="panel-layer" class="panel-layer" hidden aria-modal="true" role="dialog">
+      <div class="panel-backdrop"></div>
+      <article id="panel-card" class="panel-card">
+        <header class="panel-header">
+          <div>
+            <span id="panel-kicker" class="panel-kicker">JOURNAL</span>
+            <h2 id="panel-title">Field book</h2>
+          </div>
+          <button id="panel-close" class="panel-close" aria-label="Close panel">×</button>
+        </header>
+        <nav id="panel-tabs" class="panel-tabs" aria-label="Journal sections"></nav>
+        <div id="panel-content" class="panel-content"></div>
+        <footer id="panel-footer" class="panel-footer"></footer>
+      </article>
+    </section>
+
+    <section id="film-layer" class="film-layer" hidden aria-label="Film room">
+      <canvas id="film-canvas" aria-label="The living film"></canvas>
+      <div id="film-frame" class="film-frame"></div>
+      <div class="film-top">
+        <div>
+          <span class="film-kicker">THE LIVING FILM • 350 SECONDS</span>
+          <strong id="film-title">What We Watered</strong>
+        </div>
+        <button id="film-close" class="btn btn-small">Back to the journal</button>
+      </div>
+      <div id="film-caption" class="film-caption" aria-live="polite"></div>
+      <div id="film-center-card" class="film-center-card" hidden>
+        <span id="film-card-kicker"></span>
+        <h2 id="film-card-title"></h2>
+        <p id="film-card-sub"></p>
+      </div>
+      <div class="film-controls">
+        <button id="film-play" class="film-play" aria-label="Play or pause">▶</button>
+        <span id="film-time">00:00 / 05:50</span>
+        <div class="film-timeline-wrap">
+          <input id="film-seek" type="range" min="0" max="350" step="0.01" value="0" aria-label="Seek in film">
+          <div id="film-chapters" class="film-chapters" aria-hidden="true"></div>
+        </div>
+        <button id="film-credits-btn" class="btn btn-small">Credit</button>
+        <button id="film-export-btn" class="btn btn-small">Export film</button>
+      </div>
+      <aside id="film-side" class="film-side" hidden></aside>
+    </section>
+
+    <div id="fade" class="fade" aria-hidden="true"></div>
+    <div id="boot-error" class="boot-error" hidden role="alert"></div>
+  </main>
+  <noscript>This game needs JavaScript. Everything runs locally; no network service is required.</noscript>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

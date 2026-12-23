@@ -1,0 +1,396 @@
+import { TOOLS, CROPS, MODES, REGIONS } from '../content/world.js';
+import { activeLeads } from '../sim/story.js';
+import { formatClock, weatherAt, seasonOf } from '../sim/clock.js';
+import { onboardingHint } from '../sim/state.js';
+import { icon, TOOL_ICON, TOOL_SHORT } from './icons.js';
+
+const $ = (id) => document.getElementById(id);
+
+export class Shell {
+  constructor(app) {
+    this.app = app;
+    this.el = {};
+    for (const id of [
+      'loading', 'loading-text', 'loading-progress', 'title-screen', 'hud', 'world', 'vignette', 'weather-veil',
+      'clock-pill', 'clock-time', 'clock-day', 'health-petals', 'energy-fill', 'hunger-fill', 'water-charge',
+      'region-chip', 'region-kicker', 'region-tagline', 'btn-journal', 'btn-map', 'btn-build', 'btn-pause',
+      'lead-chip', 'lead-thread', 'lead-title', 'lead-hint', 'save-stamp', 'signal-banner', 'signal-banner-text',
+      'signal-resolve', 'migration-banner', 'migration-fill', 'migration-text', 'row-preview', 'context-primary',
+      'context-label', 'context-more', 'btn-tool', 'tool-glyph', 'tool-name', 'btn-inspect', 'btn-use',
+      'use-glyph', 'use-label', 'btn-evade', 'touch-stick', 'stick-knob', 'dialogue-card', 'dialogue-speaker',
+      'dialogue-text', 'dialogue-choices', 'dialogue-continue', 'toast-stack', 'panel-layer', 'panel-card',
+      'panel-kicker', 'panel-title', 'panel-tabs', 'panel-content', 'panel-footer', 'panel-close', 'film-layer',
+      'film-canvas', 'film-close', 'film-title', 'film-caption', 'film-center-card', 'film-card-kicker',
+      'film-card-title', 'film-card-sub', 'film-play', 'film-time', 'film-seek', 'film-chapters',
+      'film-credits-btn', 'film-export-btn', 'film-side', 'fade', 'boot-error', 'btn-continue', 'btn-new',
+      'btn-title-film', 'btn-title-settings', 'btn-memorials',
+    ]) this.el[id] = $(id);
+    this.dialogue = null;
+    this.panelParent = null;
+    this.bound = false;
+    for (const slot of document.querySelectorAll('[data-icon]')) {
+      slot.innerHTML = icon(slot.dataset.icon);
+    }
+    this.binding();
+  }
+
+  binding() {
+    if (this.bound) return;
+    this.bound = true;
+    const app = this.app;
+    this.el['btn-new']?.addEventListener('click', () => app.openNewJourney());
+    this.el['btn-continue']?.addEventListener('click', () => app.continueLast());
+    this.el['btn-title-film']?.addEventListener('click', () => app.openTitleFilm());
+    this.el['btn-title-settings']?.addEventListener('click', () => app.openTitleSettings());
+    this.el['btn-memorials']?.addEventListener('click', () => app.openMemorials());
+    this.el['btn-journal']?.addEventListener('click', () => app.openJournal('leads'));
+    this.el['btn-map']?.addEventListener('click', () => app.openMap(null));
+    this.el['btn-build']?.addEventListener('click', () => app.openBuild());
+    this.el['btn-pause']?.addEventListener('click', () => app.openPause());
+    this.el['clock-pill']?.addEventListener('click', () => app.openJournal('leads'));
+    this.el['lead-chip']?.addEventListener('click', () => app.openJournal('leads'));
+    this.el['btn-tool']?.addEventListener('click', () => app.openToolWheel());
+    this.el['btn-inspect']?.addEventListener('click', () => app.inspectNearby());
+    this.el['btn-use']?.addEventListener('click', () => app.useActionButton());
+    this.el['context-primary']?.addEventListener('click', () => app.usePrimary());
+    this.el['context-more']?.addEventListener('click', () => app.inspectNearby());
+    this.el['btn-evade']?.addEventListener('click', () => app.evade());
+    this.el['signal-resolve']?.addEventListener('click', () => app.openSignalPrompt());
+    // Pointer clicks on controls must not leave focus on them (otherwise WASD,
+    // Space and Shift would be swallowed by the focused button). Keyboard
+    // activation (detail 0) keeps focus where it is.
+    document.addEventListener('click', (event) => {
+      if (event.detail <= 0) return;
+      const control = event.target?.closest?.('button, a');
+      control?.blur?.();
+    }, true);
+    this.el['dialogue-continue']?.addEventListener('click', () => this.closeDialogue());
+    this.el['panel-close']?.addEventListener('click', () => app.closePanel());
+    this.el.querySelector?.('.panel-backdrop');
+    document.querySelector('.panel-backdrop')?.addEventListener('click', () => app.closePanel());
+
+    this.el['panel-layer']?.addEventListener('click', (event) => {
+      const target = event.target.closest('button, [data-map-region]');
+      if (!target || target.disabled) return;
+      this.onPanelClick(target, event);
+    });
+    this.el['panel-layer']?.addEventListener('change', (event) => {
+      const el = event.target;
+      if (el.dataset?.setting) app.updateSetting(el.dataset.setting, el.type === 'checkbox' ? el.checked : el.value);
+      if (el.dataset?.newCustom) app.updateNewJourneyDraft({ custom: { ...(app.newJourneyDraft?.custom || {}), [el.dataset.newCustom]: Number(el.value) } });
+      if (el.id === 'new-seed') app.updateNewJourneyDraft({ seed: el.value });
+      if (el.id === 'new-slot') app.updateNewJourneyDraft({ slot: el.value });
+    });
+    this.el['panel-layer']?.addEventListener('input', (event) => {
+      const el = event.target;
+      if (el.dataset?.setting) app.updateSetting(el.dataset.setting, el.type === 'checkbox' ? el.checked : el.value, true);
+      if (el.dataset?.newCustom) app.updateNewJourneyDraft({ custom: { ...(app.newJourneyDraft?.custom || {}), [el.dataset.newCustom]: Number(el.value) } });
+    });
+    this.el['panel-layer']?.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        const target = event.target;
+        if (target.id === 'new-seed' || target.id === 'new-slot') {
+          event.preventDefault();
+          app.startNewJourney();
+        }
+        if (target.id === 'credit-text') {
+          event.preventDefault();
+          app.saveCreditFromPanel();
+        }
+      }
+    });
+
+    this.el['film-close']?.addEventListener('click', () => app.closeFilm());
+    this.el['film-play']?.addEventListener('click', () => app.toggleFilmPlay());
+    this.el['film-seek']?.addEventListener('input', (event) => app.seekFilm(Number(event.target.value)));
+    this.el['film-credits-btn']?.addEventListener('click', () => app.openFilmSide('credit'));
+    this.el['film-export-btn']?.addEventListener('click', () => app.openFilmSide('export'));
+    this.el['film-side']?.addEventListener('click', (event) => {
+      const target = event.target.closest('button');
+      if (target) app.filmSideAction(target.dataset.filmAction, target);
+    });
+    this.el['film-side']?.addEventListener('change', (event) => {
+      if (event.target.dataset?.filmCreditMode) app.updateFilmCreditDraft(event.target.value);
+    });
+  }
+
+  onPanelClick(target, event) {
+    const app = this.app;
+    const ds = target.dataset;
+    if (ds.journalTab) return app.openJournal(ds.journalTab);
+    if (ds.panelAction) return app.panelAction(ds.panelAction, target);
+    if (ds.mapRegion) return app.selectMapRegion(ds.mapRegion);
+    if (ds.travelGo) return app.travelFromPanel(ds.travelGo);
+    if (ds.travelRegion) return app.leadClick(ds.travelRegion, ds.leadScene);
+    if (ds.selectSeed) return app.selectSeed(ds.selectSeed);
+    if (ds.plotAction) return app.plotPanelAction(ds.plotId, ds.plotAction);
+    if (ds.cook) return app.cookFromPanel(ds.cook);
+    if (ds.wheelTool) return app.previewWheelTool(ds.wheelTool);
+    if (ds.wheelEquip) return app.equipWheelTool(ds.wheelEquip);
+    if (ds.plan) return app.selectBuildPlan(ds.plan);
+    if (ds.buildAction) return app.buildAction(ds.buildAction);
+    if (ds.newMode) return app.updateNewJourneyDraft({ mode: ds.newMode });
+    if (ds.newStart !== undefined) return app.startNewJourney();
+    if (ds.summit) {
+      const [kind, value] = ds.summit.split(':');
+      return app.summitAction(kind, value);
+    }
+    if (ds.creditMode) return app.updateCreditDraftMode(ds.creditMode);
+    if (ds.special) return app.specialSubmit(ds.special);
+    if (ds.specialChoice) return app.specialChoice(ds.specialChoice, ds.specialKind || null);
+    if (ds.pulseKey !== undefined) return app.pulseTap(Number(ds.pulseKey));
+    if (ds.filmAction) return app.panelFilmAction(ds.filmAction);
+    if (ds.shopTab) return app.openShop(ds.shopTab);
+    if (ds.shopBuySeed) return app.shopAction('buy_seed', { cropId: ds.shopBuySeed });
+    if (ds.shopBuyMaterial) return app.shopAction('buy_material', { id: ds.shopBuyMaterial });
+    if (ds.shopSell) return app.shopAction('sell_ingredient', { cropId: ds.shopSell });
+    if (ds.shopAction) return app.shopAction(ds.shopAction, {});
+    if (ds.frontierMove) return app.frontierMove(ds.frontierMove);
+    if (ds.frontierReturn !== undefined) return app.frontierReturn();
+    if (ds.smallStory) return app.smallStory(ds.smallStory);
+    if (ds.serve) return app.serveFromPanel(ds.serve);
+  }
+
+  setLoading(progress, text) {
+    if (this.el['loading-progress']) this.el['loading-progress'].style.width = `${Math.max(4, Math.min(100, progress))}%`;
+    if (text && this.el['loading-text']) this.el['loading-text'].textContent = text;
+  }
+
+  hideLoading() { this.el.loading.hidden = true; }
+
+  showTitle(slots = []) {
+    this.el['title-screen'].hidden = false;
+    this.el.hud.hidden = true;
+    const playable = slots.find((s) => ['resumable', 'active'].includes(s.status));
+    this.el['btn-continue'].hidden = !playable;
+    if (playable) this.el['btn-continue'].textContent = `Continue • ${playable.name || 'Expedition'}`;
+  }
+
+  hideTitle() { this.el['title-screen'].hidden = true; }
+
+  showHUD(show = true) {
+    this.el.hud.hidden = !show;
+  }
+
+  setFade(on) { this.el.fade.classList.toggle('show', Boolean(on)); }
+
+  bindStick(handlers) {
+    const el = this.el['touch-stick'];
+    const knob = this.el['stick-knob'];
+    let pointerId = null;
+    let center = { x: 0, y: 0 };
+    const setFrom = (clientX, clientY) => {
+      const dx = clientX - center.x;
+      const dy = clientY - center.y;
+      const max = 42;
+      const length = Math.hypot(dx, dy);
+      const ratio = length > max ? max / length : 1;
+      const x = dx * ratio;
+      const y = dy * ratio;
+      knob.style.transform = `translate(${x}px, ${y}px)`;
+      const nx = x / max;
+      const ny = y / max;
+      const dead = 0.12;
+      handlers.move(Math.abs(nx) < dead ? 0 : nx, Math.abs(ny) < dead ? 0 : ny);
+    };
+    const clear = () => {
+      if (pointerId !== null) {
+        try { el.releasePointerCapture?.(pointerId); } catch {}
+      }
+      pointerId = null;
+      knob.style.transform = 'translate(0px, 0px)';
+      handlers.move(0, 0);
+      handlers.end?.();
+    };
+    el.addEventListener('pointerdown', (event) => {
+      if (pointerId !== null) return;
+      pointerId = event.pointerId;
+      el.setPointerCapture?.(pointerId);
+      const rect = el.getBoundingClientRect();
+      center = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      setFrom(event.clientX, event.clientY);
+      event.preventDefault();
+    });
+    el.addEventListener('pointermove', (event) => {
+      if (event.pointerId !== pointerId) return;
+      setFrom(event.clientX, event.clientY);
+      event.preventDefault();
+    });
+    el.addEventListener('pointerup', (event) => { if (event.pointerId === pointerId) clear(); });
+    el.addEventListener('pointercancel', (event) => { if (event.pointerId === pointerId) clear(); });
+    el.addEventListener('lostpointercapture', () => { if (pointerId !== null) clear(); });
+    window.addEventListener('blur', () => { if (pointerId !== null) clear(); });
+  }
+
+  updateHud(state, context = null) {
+    const weather = weatherAt(state);
+    this.el['clock-time'].textContent = formatClock(state.calendar.minute);
+    this.el['clock-day'].textContent = `Day ${state.calendar.day} • ${seasonOf(state.calendar.day)} • ${weather.name}`;
+    const region = REGIONS[state.player.region];
+    if (region) {
+      if (state.player.corridorLabel) {
+        this.el['region-kicker'].textContent = 'BETWEEN DISTRICTS';
+        this.el['region-tagline'].textContent = state.player.corridorLabel;
+      } else {
+        this.el['region-kicker'].textContent = region.name.toUpperCase();
+        this.el['region-tagline'].textContent = region.tagline;
+      }
+    }
+    const petals = [];
+    const hp = state.player.health;
+    for (let i = 0; i < 6; i++) {
+      const cls = hp >= i + 1 ? '' : hp > i ? 'half' : 'empty';
+      petals.push(`<i class="${cls}"></i>`);
+    }
+    this.el['health-petals'].innerHTML = petals.join('');
+    this.el['energy-fill'].style.width = `${Math.max(0, Math.min(100, state.player.energy))}%`;
+    this.el['hunger-fill'].style.width = `${Math.max(0, Math.min(100, state.player.hunger))}%`;
+    this.el['water-charge'].textContent = state.player.water;
+    const tool = TOOLS.find((t) => t.id === state.tools.selected) || TOOLS[0];
+    const toolIcon = TOOL_ICON[tool.id] || 'can';
+    const contextIconName = context?.icon || ({
+      '◒': 'can', '♧': 'fork', '⚑': 'flag', '⌂': 'build', '◉': 'target',
+      '⌕': 'inspect', '✦': 'spark', '◆': 'pick', '↝': 'evade', '▤': 'journal',
+      '⌘': 'travel', '⟲': 'inspect', '◍': 'target',
+    }[context?.glyph] || toolIcon);
+    this.el['tool-glyph'].innerHTML = icon(toolIcon);
+    this.el['tool-glyph'].dataset.icon = toolIcon;
+    this.el['tool-name'].textContent = TOOL_SHORT[tool.id] || tool.name;
+    this.el['use-glyph'].innerHTML = icon(contextIconName);
+    this.el['use-glyph'].dataset.icon = contextIconName;
+    this.el['use-label'].textContent = context?.shortLabel || (state.tools.selected === 'can' ? 'Water' : 'Use');
+    this.el['context-label'].textContent = context?.label || 'Look around';
+    const idleAction = Boolean(!context || context.kind === 'none' || context.enabled === false);
+    for (const key of ['context-primary', 'btn-use']) {
+      this.el[key]?.classList?.toggle('is-idle', idleAction);
+      if (this.el[key]) this.el[key].dataset.idle = idleAction ? 'true' : 'false';
+    }
+    const leads = activeLeads(state);
+    const lead = leads.find((l) => !l.complete) || leads.find((l) => !l.complete && l.ready);
+    const firstHint = onboardingHint(state, (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) || innerWidth <= 800);
+    if (firstHint) {
+      this.el['lead-thread'].textContent = `FIRST STEPS • ${firstHint.step + 1}/4`;
+      this.el['lead-title'].textContent = firstHint.title;
+      this.el['lead-hint'].textContent = firstHint.text;
+    } else if (lead) {
+      this.el['lead-thread'].textContent = `${lead.thread.id} • ${lead.threadName.toUpperCase()}`;
+      this.el['lead-title'].textContent = lead.scene.title;
+      this.el['lead-hint'].textContent = lead.ready ? lead.scene.hint : (lead.reason || lead.scene.hint);
+    } else {
+      this.el['lead-thread'].textContent = 'ALL THREADS CLOSED';
+      this.el['lead-title'].textContent = 'An afternoon off';
+      this.el['lead-hint'].textContent = 'The clock will still strike. Purl no longer has to move.';
+    }
+    const signal = Boolean(state.calendar.signalPending);
+    this.el['signal-banner'].hidden = !signal || state.engine.lastEveningBegun;
+    if (signal) this.el['signal-banner-text'].textContent = `Day ${state.calendar.day} • the red flag waits by the socket.`;
+    const migration = state.migration.active && state.player.region === 'canopy';
+    this.el['migration-banner'].hidden = !migration;
+    if (migration) {
+      const pct = Math.min(100, state.migration.progress / state.migration.duration * 100);
+      this.el['migration-fill'].style.width = `${pct}%`;
+      this.el['migration-text'].textContent = pct < 35 ? 'Small scouts test the near edge.' : pct < 72 ? 'Families cross between the leaves.' : 'The rear guard is almost through.';
+    }
+    this.el['weather-veil'].style.opacity = String(0.14 + Math.min(0.56, (weather.intensity || 0) * 0.45));
+    document.body.classList.toggle('reduced-motion', Boolean(state.settings.reducedMotion));
+    document.body.classList.toggle('high-contrast', Boolean(state.settings.highContrast));
+    document.body.classList.toggle('hide-icon-labels', state.settings.showButtonLabels === false);
+    document.body.classList.toggle('touch', Boolean(state.settings.touchControls && (matchMedia('(pointer: coarse)').matches || innerWidth < 800)));
+    document.documentElement.style.setProperty('--text-scale', String(state.settings.textScale || 1));
+  }
+
+  setSaveStamp(kind, text = null) {
+    const el = this.el['save-stamp'];
+    el.classList.toggle('saving', kind === 'saving');
+    el.classList.toggle('saved', kind === 'saved');
+    el.querySelector('span').textContent = text || (kind === 'saving' ? 'ticket in press' : kind === 'saved' ? 'ticket stamped' : 'ticket drying');
+  }
+
+  toast(text, kind = 'info', duration = 3600) {
+    const node = document.createElement('div');
+    node.className = `toast ${kind}`;
+    node.textContent = text;
+    this.el['toast-stack'].appendChild(node);
+    while (this.el['toast-stack'].children.length > 4) this.el['toast-stack'].firstElementChild.remove();
+    setTimeout(() => {
+      node.classList.add('out');
+      setTimeout(() => node.remove(), 240);
+    }, duration);
+  }
+
+  showDialogue(dialogue) {
+    return new Promise((resolve) => {
+      this.dialogue = { ...dialogue, resolve };
+      this.el['dialogue-speaker'].textContent = dialogue.speaker || '';
+      this.el['dialogue-text'].textContent = dialogue.text || '';
+      const choicesEl = this.el['dialogue-choices'];
+      choicesEl.innerHTML = '';
+      if (Array.isArray(dialogue.choices) && dialogue.choices.length) {
+        for (const choice of dialogue.choices) {
+          const b = document.createElement('button');
+          b.innerHTML = `<strong>${escapeText(choice.label)}</strong>${choice.detail ? `<small>${escapeText(choice.detail)}</small>` : ''}`;
+          if (choice.disabled) b.disabled = true;
+          b.addEventListener('click', () => {
+            const value = choice.id ?? choice.value ?? choice.label;
+            this.closeDialogue(value);
+          });
+          choicesEl.appendChild(b);
+        }
+        this.el['dialogue-continue'].hidden = true;
+      } else {
+        this.el['dialogue-continue'].hidden = false;
+      }
+      this.el['dialogue-card'].hidden = false;
+      this.el['dialogue-card'].focus?.();
+    });
+  }
+
+  closeDialogue(value = null) {
+    if (!this.dialogue) return;
+    const d = this.dialogue;
+    this.dialogue = null;
+    this.el['dialogue-card'].hidden = true;
+    d.resolve(value);
+  }
+
+  isDialogueOpen() { return Boolean(this.dialogue); }
+
+  openPanel(view, { parent = null } = {}) {
+    this.panelParent = parent;
+    this.renderPanel(view);
+    this.el['panel-layer'].hidden = false;
+    this.el['panel-content'].scrollTop = 0;
+    this.app.audio?.duck?.();
+  }
+
+  renderPanel(view) {
+    const el = this.el;
+    el['panel-kicker'].textContent = view.kicker || 'JOURNAL';
+    el['panel-title'].textContent = view.title || '';
+    el['panel-tabs'].innerHTML = view.tabs || '';
+    el['panel-tabs'].hidden = !view.tabs;
+    el['panel-content'].innerHTML = view.content || '';
+    el['panel-footer'].innerHTML = view.footer || '';
+    el['panel-card'].dataset.panel = view.type || '';
+  }
+
+  closePanel() {
+    this.el['panel-layer'].hidden = true;
+    this.el['panel-content'].innerHTML = '';
+    this.el['panel-footer'].innerHTML = '';
+    this.el['panel-tabs'].innerHTML = '';
+    this.app.audio?.unduck?.();
+  }
+
+  showBootError(error) {
+    this.el['boot-error'].hidden = false;
+    this.el['boot-error'].textContent = `The platform could not wake: ${error?.message || error}`;
+    this.el.loading.hidden = true;
+  }
+}
+
+function escapeText(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}

@@ -1,0 +1,11 @@
+{
+  "name": "The Rain Stops Here",
+  "short_name": "Rain Stops",
+  "description": "A local Three.js farming adventure about a small stationkeeper and an empty railway.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#17253e",
+  "theme_color": "#17253e",
+  "orientation": "any",
+  "icons": []
+}
