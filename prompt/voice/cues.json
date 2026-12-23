@@ -1,0 +1,38 @@
+[
+  {
+    "id": "pipe",
+    "actor": "Ilex",
+    "event": "kettle.pipe.request",
+    "inFrame": 960, "outFrame": 1008,
+    "text": "One end, please.",
+    "direction": "Ask before you see who has arrived. You are losing your grip on the pipe.",
+    "file": null, "credit": null, "exportApproved": false
+  },
+  {
+    "id": "today",
+    "actor": "Ilex",
+    "event": "kettle.today",
+    "inFrame": 1320, "outFrame": 1380,
+    "text": "Well. Here today.",
+    "direction": "Wait for the answer you will never get. Put the warmth on here, then go back to work.",
+    "file": null, "credit": null, "exportApproved": false
+  },
+  {
+    "id": "shells",
+    "actor": "Rill",
+    "event": "III1.shells",
+    "inFrame": 2208, "outFrame": 2388,
+    "text": "See how high the shells are stained? That's where the water was when I was small.",
+    "direction": "Point at a physical mark. The second sentence should surprise you a little. One voice for the whole group.",
+    "file": null, "credit": null, "exportApproved": false
+  },
+  {
+    "id": "drawer",
+    "actor": "Sedge",
+    "event": "IV4.drawer",
+    "inFrame": 3816, "outFrame": 3924,
+    "text": "I kept thinking I had another drawer.",
+    "direction": "Count the empty drawers first. Say this to the one you are closing. No sob, no consoling answer.",
+    "file": null, "credit": null, "exportApproved": false
+  }
+]
